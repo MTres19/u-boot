@@ -4,10 +4,10 @@
 
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
-#include "rk3308.dtsi"
+#include "rk3308bs.dtsi"
 
 / {
-	model = "Banana Pi P2 Pro (RK3308) Board";
+	model = "Banana Pi P2 Pro (RK3308B-S) Board";
 	compatible = "sinovoip,rk3308-bpi-p2pro", "rockchip,rk3308";
 
 	aliases {

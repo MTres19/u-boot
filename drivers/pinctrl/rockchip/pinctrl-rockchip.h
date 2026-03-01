@@ -269,8 +269,8 @@ struct rockchip_drv {
  * @iomux: array describing the 4 iomux sources of the bank
  * @drv: array describing the 4 drive strength sources of the bank
  * @pull_type: array describing the 4 pull type sources of the bank
- * @recalced_mask: bits describing the mux recalced pins of per bank
- * @route_mask: bits describing the routing pins of per bank
+ * @recalced_mask: bitmask of IO pins in this bank with 4-bit IOMUXes instead of the usual 2-bit
+ * @route_mask: bitmask of IO pins in this bank with special peripheral routing requirements
  */
 struct rockchip_pin_bank {
 	struct rockchip_pinctrl_priv	*priv;

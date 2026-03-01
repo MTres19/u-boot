@@ -1,0 +1,12 @@
+if TARGET_BPI_P2_PRO
+
+config SYS_BOARD
+	default "bpi-p2-pro"
+
+config SYS_VENDOR
+	default "armsom"
+
+config SYS_CONFIG_NAME
+	default "bpi-p2-pro"
+
+endif

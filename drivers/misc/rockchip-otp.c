@@ -49,6 +49,25 @@
 
 #define OTPC_TIMEOUT			10000
 
+#define RK3308BS_OTPC_MODE_CTRL		0x2000
+#define RK3308BS_OTPC_IRQ_ST		0x2008
+#define RK3308BS_OTPC_ACCESS_ADDR	0x200c
+#define RK3308BS_OTPC_RD_DATA		0x2010
+#define RK3308BS_OTPC_REPR_RD_TRANS_NUM	0x2020
+#define RK3308BS_OTPC_DEEP_STANDBY	0x0
+#define RK3308BS_OTPC_STANDBY		0x1
+#define RK3308BS_OTPC_ACTIVE		0x2
+#define RK3308BS_OTPC_READ_ACCESS	0x3
+#define RK3308BS_OTPC_TRANS_NUM		0x1
+#define RK3308BS_OTPC_RDM_IRQ_ST	BIT(0)
+#define RK3308BS_OTPC_STB2ACT_IRQ_ST	BIT(7)
+#define RK3308BS_OTPC_DP2STB_IRQ_ST	BIT(8)
+#define RK3308BS_OTPC_ACT2STB_IRQ_ST	BIT(9)
+#define RK3308BS_OTPC_STB2DP_IRQ_ST	BIT(10)
+#define RK3308BS_OTP_PAGE_SIZE		4
+#define RK3308BS_MAX_BYTES		0x80
+#define RK3308BS_NO_SECURE_OFFSET	224
+
 #define RK3588_OTPC_AUTO_CTRL		0x0004
 #define RK3588_ADDR_SHIFT		16
 #define RK3588_ADDR(n)			((n) << RK3588_ADDR_SHIFT)
@@ -180,6 +199,131 @@ static int rockchip_px30_otp_read(struct udevice *dev, int offset,
 read_end:
 	writel(0x0 | OTPC_USE_USER_MASK, otp->base + OTPC_USER_CTRL);
 
+	return ret;
+}
+
+static int rk3308bs_otp_wait_status(struct rockchip_otp_plat *otp, u32 flag)
+{
+	int delay = OTPC_TIMEOUT;
+
+	while (!(readl(otp->base + RK3308BS_OTPC_IRQ_ST) & flag)) {
+		udelay(1);
+		delay--;
+		if (delay <= 0) {
+			printf("%s: wait init status timeout\n", __func__);
+			return -ETIMEDOUT;
+		}
+	}
+
+	/* clean int status */
+	writel(flag, otp->base + RK3308BS_OTPC_IRQ_ST);
+
+	return 0;
+}
+
+static int rk3308bs_otp_active(struct rockchip_otp_plat *otp)
+{
+	int ret = 0;
+	u32 mode;
+
+	mode = readl(otp->base + RK3308BS_OTPC_MODE_CTRL);
+
+	switch (mode) {
+	case RK3308BS_OTPC_DEEP_STANDBY:
+		writel(RK3308BS_OTPC_STANDBY, otp->base + RK3308BS_OTPC_MODE_CTRL);
+		ret = rk3308bs_otp_wait_status(otp, RK3308BS_OTPC_DP2STB_IRQ_ST);
+		if (ret < 0) {
+			return ret;
+		}
+	case RK3308BS_OTPC_STANDBY:
+		writel(RK3308BS_OTPC_ACTIVE, otp->base + RK3308BS_OTPC_MODE_CTRL);
+		ret = rk3308bs_otp_wait_status(otp, RK3308BS_OTPC_STB2ACT_IRQ_ST);
+		if (ret < 0) {
+			return ret;
+		}
+		break;
+	default:
+		break;
+	}
+
+	return ret;
+}
+
+static int rk3308bs_otp_standby(struct rockchip_otp_plat *otp)
+{
+	int ret = 0;
+	u32 mode;
+
+	mode = readl(otp->base + RK3308BS_OTPC_MODE_CTRL);
+
+	switch (mode) {
+	case RK3308BS_OTPC_ACTIVE:
+		writel(RK3308BS_OTPC_STANDBY, otp->base + RK3308BS_OTPC_MODE_CTRL);
+		ret = rk3308bs_otp_wait_status(otp, RK3308BS_OTPC_ACT2STB_IRQ_ST);
+		if (ret < 0) {
+			return ret;
+		}
+	case RK3308BS_OTPC_STANDBY:
+		writel(RK3308BS_OTPC_DEEP_STANDBY, otp->base + RK3308BS_OTPC_MODE_CTRL);
+		ret = rk3308bs_otp_wait_status(otp, RK3308BS_OTPC_STB2DP_IRQ_ST);
+		if (ret < 0) {
+			return ret;
+		}
+		break;
+	default:
+		break;
+	}
+
+	return ret;
+}
+
+static int rockchip_rk3308bs_otp_read(struct udevice *dev, int offset,
+				      void *buf, int size)
+{
+	struct rockchip_otp_plat *otp = dev_get_plat(dev);
+	unsigned int page;
+	int ret = 0, i = 0;
+	u32 out_value;
+
+	if (offset > RK3308BS_MAX_BYTES - 1)
+		return -ENOMEM;
+	if (offset + size > RK3308BS_MAX_BYTES)
+		size = RK3308BS_MAX_BYTES - offset;
+
+	ret = rk3308bs_otp_active(otp);
+	if (ret)
+		return ret;
+
+	/* In case the offset is not page-aligned, initial index is negative. */
+	i = -(offset % RK3308BS_OTP_PAGE_SIZE);
+	page = offset / RK3308BS_OTP_PAGE_SIZE;
+
+	while (1) {
+		writel(RK3308BS_OTPC_TRANS_NUM, otp->base + RK3308BS_OTPC_REPR_RD_TRANS_NUM);
+		writel(page++, otp->base + RK3308BS_OTPC_ACCESS_ADDR);
+		writel(RK3308BS_OTPC_READ_ACCESS, otp->base + RK3308BS_OTPC_MODE_CTRL);
+		ret = rk3308bs_otp_wait_status(otp, RK3308BS_OTPC_RDM_IRQ_ST);
+		if (ret < 0) {
+			goto read_end;
+		}
+
+		out_value = readl(otp->base + RK3308BS_OTPC_RD_DATA);
+
+		do
+		{
+			if (i >= 0)
+				((char *)buf)[i] = out_value & 0xff;
+
+			out_value >>= 8;
+			++i;
+
+			if (i >= size)
+				goto read_end;
+		} while (i % RK3308BS_OTP_PAGE_SIZE);
+	}
+
+read_end:
+	rk3308bs_otp_standby(otp);
 	return ret;
 }
 
@@ -355,6 +499,11 @@ static const struct rockchip_otp_data px30_data = {
 	.size = 0x40,
 };
 
+static const struct rockchip_otp_data rk3308b_s_data = {
+	.read = rockchip_rk3308bs_otp_read,
+	.size = 0x40,
+};
+
 static const struct rockchip_otp_data rk3568_data = {
 	.read = rockchip_rk3568_otp_read,
 	.size = 0x80,
@@ -389,6 +538,10 @@ static const struct udevice_id rockchip_otp_ids[] = {
 	{
 		.compatible = "rockchip,rk3308-otp",
 		.data = (ulong)&px30_data,
+	},
+	{
+		.compatible = "rockchip,rk3308bs-otp",
+		.data = (ulong)&rk3308b_s_data,
 	},
 	{
 		.compatible = "rockchip,rk3528-otp",

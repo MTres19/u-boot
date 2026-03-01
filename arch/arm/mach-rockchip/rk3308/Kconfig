@@ -8,6 +8,10 @@ config TARGET_ROC_RK3308_CC
        bool "Firefly roc-rk3308-cc"
 	select BOARD_LATE_INIT
 
+config TARGET_BPI_P2_PRO
+	bool "Armsom P2 Pro"
+	select BOARD_LATE_INIT
+
 config ROCKCHIP_BOOT_MODE_REG
 	default 0xff000500
 
@@ -19,5 +23,5 @@ config SYS_SOC
 
 source "board/rockchip/evb_rk3308/Kconfig"
 source "board/firefly/firefly-rk3308/Kconfig"
-
+source "board/armsom/bpi-p2-pro/Kconfig"
 endif
